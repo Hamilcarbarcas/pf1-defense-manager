@@ -16,3 +16,22 @@ export function getItemDefenses(item) {
 export function isEntryEnabled(entry) {
   return entry?.enabled !== false;
 }
+
+/** Resolve a formula string to a number against the given roll data. */
+export function resolveAmount(formula, rollData) {
+  if (typeof formula === "number") return formula;
+  const str = String(formula ?? "0").trim();
+  if (!str) return 0;
+  try {
+    return pf1.dice.RollPF.safeRollSync(str, rollData).total;
+  } catch {
+    return Number(str) || 0;
+  }
+}
+
+/** World time a buff's tracker effect runs out; Infinity with no duration. */
+export function expiryOf(item) {
+  const d = item?.effect?.duration;
+  if (!d?.seconds) return Infinity;
+  return (Number(d.startTime) || 0) + d.seconds;
+}

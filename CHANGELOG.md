@@ -10,6 +10,15 @@
 ## Unreleased
 
 ### Added
+- **Item hint icon.** With Item Hints active, an item with defenses shows a shield icon on the
+  actor sheet for each enabled entry; hovering it gives the entry's tab label.
+- **Conditional DR.** A DR entry can apply only against certain attacks: by attack type (melee,
+  ranged weapon, spell, natural, …), weapon group, or weapon base type. Judged each time damage is
+  applied; with no attack behind the damage, the entry shows unticked in the damage dialog.
+- **Absorb limit.** On a buff, a DR or ER entry can block only so much damage in total, refilled
+  when the buff turns on. A hit blocks no more than what's left (3 left on fire resistance 10 lets
+  5 of 8 fire through). When it runs out, the entry is disabled or the buff turns off. A limited
+  entry absorbs before an overlapping defense of the same kind, within the larger of the two.
 - **Temporary HP.** Replaces PF1 Temp HP Manager (the two can't run together). A creature's
   temporary hit points are tracked as named pools that always add up to the sheet's value, spent
   Unsourced first, then other loose pools, then buff pools soonest to expire. A buff's new
@@ -18,8 +27,8 @@
   the new amount wins. A **Re-grant lock**, from the grant or from the buff's end, withholds temp
   HP from the same key for a time without blocking the buff. A **Temporary HP** condition is on
   while any remain; hovering it lists the pools (`Rage 9/16`) and running locks. Turning it on by
-  hand asks for an amount; turning it off removes all temp HP. API at
-  `game.defenseManager.tempHp`.
+  hand asks for an amount; turning it off removes all temp HP. A GM can right-click it (sheet
+  or token HUD) to remove re-grant locks early. API at `game.defenseManager.tempHp`.
 - **Chosen Types.** An Energy Resist, Dmg Immunity, or Dmg Vulnerability entry can be marked as
   chosen, with a list of allowed types. When the item is added to an actor from a compendium or the
   world (dropped, a race's linked trait, a class feature on level-up), the person adding it picks
@@ -82,7 +91,7 @@
 
 ### Changed
 - A DR entry now shows **Amount** above **Bypassed By**, the order DR is written in (DR 10/magic).
-- The **Granted Defenses** section is hidden on items with no defenses. A **Show N more sections** line at the foot of the Advanced tab reveals it (shared sheet kit 1.7.0).
+- The **Granted Defenses** section is hidden on items with no defenses. Tick it under **Optional Sections** on the Advanced tab to show it (shared sheet kit 1.8.0).
 
 ### Fixed
 - **Temporary HP no longer fails to clear when a buff ends on a token.** Every temp HP write

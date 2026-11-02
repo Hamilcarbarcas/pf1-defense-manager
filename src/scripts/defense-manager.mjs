@@ -8,8 +8,13 @@
  * ============================================================ */
 
 import { makeCollapsible } from "../common/sheet/collapse.mjs";
-import { MODULE_ID, getItemDefenses, isEntryEnabled } from "./shared.mjs";
+import { MODULE_ID, getItemDefenses, isEntryEnabled, resolveAmount } from "./shared.mjs";
 import { TEMP_HP, LOCK_UNITS, tempHpApi, tempHpEntryLabel, tempHpEntryKey, newTempHpFields } from "./temp-hp.mjs";
+import {
+  ACTION_FILTERS, LIMIT_CATEGORIES, PER_HIT_CATEGORIES, SPENT_MODES, WHEN_CATEGORIES,
+  describeWhen, entryWhen, isConditional, isLimited, matchesAttack, poolLeft, poolSize, poolTag,
+  processWithPools, spentMode,
+} from "./per-hit.mjs";
 
 const TEMPLATE_PATH = `modules/${MODULE_ID}/src/templates/defense-entries.hbs`;
 
@@ -23,7 +28,11 @@ const TEMPLATE_PATH = `modules/${MODULE_ID}/src/templates/defense-entries.hbs`;
  *   { name: "",  enabled: true, category: "critimm", amount: "0", types: ["", ""],     operator: true,  stacking: false },
  *   { name: "",  enabled: true, category: "ci",   conditions: ["bleed", "sleep"] },
  *   { name: "",  enabled: true, category: "override", mode: "drBypass", types: ["good", ""], max: "", amount: "0", stacking: false },
+ *   { id: "k3Fq…", name: "", enabled: true, category: "dr", amount: "10", types: ["magic", ""], operator: true, stacking: false,
+ *     when: { actions: ["rangedWeapon"], groups: [], baseTypes: [] }, limit: { amount: "min(100, 10 * @cl)", spent: "disable" } },
  * ]
+ *
+ * `when` and `limit` are judged per hit (DESIGN.md §4); `limit` counts on buffs only, and needs `id`.
  *
  * `name` is an optional label for the entry's tab; blank falls back to a summary
  * derived from the entry itself. `enabled` is opt-out — entries written before it
@@ -261,18 +270,6 @@ function defenseKey(entry) {
  * Recalculation Engine
  * ============================================================ */
 
-/** Resolve a formula string to a number against the given roll data. */
-function resolveAmount(formula, rollData) {
-  if (typeof formula === "number") return formula;
-  const str = String(formula ?? "0").trim();
-  if (!str) return 0;
-  try {
-    return pf1.dice.RollPF.safeRollSync(str, rollData).total;
-  } catch {
-    return Number(str) || 0;
-  }
-}
-
 /** A bypass ceiling; blank is no limit. */
 function resolveMax(formula, rollData) {
   const str = String(formula ?? "").trim();
@@ -296,12 +293,8 @@ function sourcesByType(entries) {
  * actor's active items and API entries, writes nothing.
  * @returns {{ update: object, sources: object } | null}
  */
-function buildDefenses(actor) {
-  if (!actor || actor.type === "vehicle") return null;
-
-  const rollData = actor.getRollData();
-
-  // Collect all defense entries from active items
+/** Every enabled entry on the actor's active items and API flag, amounts resolved. */
+function collectEntries(actor) {
   const allEntries = [];
 
   for (const item of actor.items) {
@@ -311,19 +304,57 @@ function buildDefenses(actor) {
     // Item roll data carries @class, @cl, and @item, which actor roll data lacks
     const itemRollData = item.getRollData();
     for (const d of defs) {
-      allEntries.push({ ...d, _resolved: resolveAmount(d.amount, itemRollData), _max: resolveMax(d.max, itemRollData), _source: item.name });
+      allEntries.push({ ...d, _resolved: resolveAmount(d.amount, itemRollData), _max: resolveMax(d.max, itemRollData), _source: item.name, _item: item });
     }
   }
 
-  // Add API defenses from actor flags
+  const rollData = actor.getRollData();
   for (const d of getApiDefenses(actor)) {
     if (!isEntryEnabled(d)) continue;
-    allEntries.push({ ...d, _resolved: resolveAmount(d.amount, rollData), _max: resolveMax(d.max, rollData), _source: d.source || d.id });
+    allEntries.push({ ...d, _resolved: resolveAmount(d.amount, rollData), _max: resolveMax(d.max, rollData), _source: d.source || d.id, _item: null });
   }
 
+  return allEntries;
+}
+
+/** Judged per hit rather than written to the trait. DESIGN.md §4.1 */
+const isPerHit = (e) => PER_HIT_CATEGORIES.has(e.category) && (isConditional(e) || isLimited(e._item, e));
+
+/** A per-hit DR or ER entry as one trait row, after overrides; null when bypassed or reduced away. */
+function soloRow(entry, kind, overrides) {
+  const weaken = kind === "dr" ? overrideDr : overrideEr;
+  return weaken(applyStackingRules([entry]), overrides)[0] ?? null;
+}
+
+/** `.custom` text for the per-hit entries, so the sheet shows them. §4.1 */
+function perHitCustom(actor, entries, kind, overrides) {
+  const parts = [];
+  for (const e of entries) {
+    const row = soloRow(e, kind, overrides);
+    if (!row) continue;
+    const notes = [];
+    if (isLimited(e._item, e)) {
+      const left = poolLeft(e._item, e);
+      if (left <= 0) continue;
+      notes.push(game.i18n.format("DM.Pool.Left", { left }));
+    }
+    const parsed = actor._parseResistanceEntry(row, kind);
+    const head = kind === "dr" ? parsed.label : `${row.amount} ${parsed.type0?.name ?? ""}`.trim();
+    const when = isConditional(e) ? ` ${game.i18n.format("DM.When.Vs", { what: describeWhen(entryWhen(e)) })}` : "";
+    parts.push(`${head}${when}${notes.length ? ` (${notes.join(", ")})` : ""}`.replaceAll(";", ","));
+  }
+  return parts.join("; ");
+}
+
+function buildDefenses(actor) {
+  if (!actor || actor.type === "vehicle") return null;
+
+  const allEntries = collectEntries(actor);
+  const perHit = allEntries.filter(isPerHit);
+
   // Separate by category
-  const dr = allEntries.filter(e => e.category === "dr");
-  const eres = allEntries.filter(e => e.category === "eres");
+  const dr = allEntries.filter(e => e.category === "dr" && !isPerHit(e));
+  const eres = allEntries.filter(e => e.category === "eres" && !isPerHit(e));
   const di = allEntries.filter(e => e.category === "di");
   const dv = allEntries.filter(e => e.category === "dv");
   const hardness = allEntries.filter(e => e.category === "hardness");
@@ -355,11 +386,11 @@ function buildDefenses(actor) {
   const update = {
     "system.traits.dr": {
       value: drResult.map(e => ({ amount: e.amount, types: e.types, operator: e.operator })),
-      custom: "",
+      custom: perHitCustom(actor, perHit.filter((e) => e.category === "dr"), "dr", overrides),
     },
     "system.traits.eres": {
       value: eresResult.map(e => ({ amount: e.amount, types: e.types, operator: e.operator })),
-      custom: "",
+      custom: perHitCustom(actor, perHit.filter((e) => e.category === "eres"), "eres", overrides),
     },
     "system.traits.di": diResult,
     "system.traits.dv": dvResult,
@@ -385,6 +416,57 @@ function buildDefenses(actor) {
   };
 
   return { update, sources };
+}
+
+/**
+ * The actor's DR or ER rows for one attack: matching conditional entries stack with the rest,
+ * limited entries stay one row each. Null when the actor has no per-hit entry, so its rows pass
+ * through untouched. DESIGN.md §4.1
+ *
+ * @param {Actor} actor
+ * @param {object|null} action The attacking ItemAction; null when unknown.
+ * @param {"dr"|"eres"} kind
+ * @returns {{ amount: number, types: string[], operator: boolean, sources: string[], off?: boolean, note?: string, pool?: object }[] | null}
+ */
+function perHitDefenses(actor, action, kind) {
+  if (!actor || actor.type === "vehicle") return null;
+  const allEntries = collectEntries(actor);
+  const mine = allEntries.filter((e) => e.category === kind);
+  if (!mine.some(isPerHit)) return null;
+
+  const overrides = allEntries.filter((e) => e.category === OVERRIDE);
+  const weaken = kind === "dr" ? overrideDr : overrideEr;
+  const stacked = [];
+  const unknown = [];
+  const limited = [];
+  for (const e of mine) {
+    const conditional = isConditional(e);
+    // §4.2: an attack that is known and doesn't match leaves the entry out.
+    if (conditional && action && !matchesAttack(entryWhen(e), action)) continue;
+    const off = conditional && !action;
+    if (isLimited(e._item, e)) limited.push({ e, off });
+    else if (off) unknown.push(e);
+    else stacked.push(e);
+  }
+
+  const rows = weaken(applyStackingRules(stacked), overrides);
+  for (const e of unknown) {
+    const row = soloRow(e, kind, overrides);
+    if (row) rows.push({ ...row, off: true, note: game.i18n.format("DM.When.Vs", { what: describeWhen(entryWhen(e)) }) });
+  }
+  for (const { e, off } of limited) {
+    const row = soloRow(e, kind, overrides);
+    const left = poolLeft(e._item, e);
+    if (!row || left <= 0) continue;
+    rows.push({
+      ...row,
+      amount: Math.min(row.amount, left),
+      off,
+      note: `${e._item.name}, ${game.i18n.format("DM.Pool.Left", { left })}`,
+      pool: poolTag(e._item, e, row.amount),
+    });
+  }
+  return rows;
 }
 
 async function recalcDefenses(actor) {
@@ -769,6 +851,35 @@ function tempHpFields(item, entry) {
   };
 }
 
+/** Panel data for the conditions and absorption limit. DESIGN.md §4.6 */
+function perHitFields(item, entry) {
+  const fields = {};
+  if (WHEN_CATEGORIES.has(entry.category)) {
+    const when = entryWhen(entry);
+    fields.showWhen = true;
+    fields.whenOn = isConditional(entry);
+    fields.whenActions = Object.keys(ACTION_FILTERS).map((id) => ({
+      id, label: game.i18n.localize(`DM.When.Action.${id}`), checked: when.actions.includes(id),
+    }));
+    fields.whenGroups = Object.entries(pf1.config.weaponGroups ?? {}).map(([id, label]) => ({
+      id, label: game.i18n.localize(label), checked: when.groups.includes(id),
+    }));
+    fields.whenBaseTypes = when.baseTypes.join(", ");
+  }
+  if (item.type === "buff" && LIMIT_CATEGORIES.has(entry.category)) {
+    fields.showLimit = true;
+    fields.limitAmount = entry.limit?.amount ?? "";
+    fields.limitOn = isLimited(item, entry);
+    fields.spentChoices = SPENT_MODES.map((id) => ({
+      id, label: game.i18n.localize(`DM.Pool.When.${id}`), selected: id === spentMode(entry),
+    }));
+    if (fields.limitOn && item.actor) {
+      fields.poolText = `${poolLeft(item, entry)} / ${poolSize(item, entry)}`;
+    }
+  }
+  return fields;
+}
+
 /** A freshly added entry — DR 5/magic is the most common thing anyone wants. */
 function newEntry() {
   return { name: "", enabled: true, category: "dr", amount: "5", types: ["magic", ""], operator: true, stacking: false };
@@ -803,6 +914,7 @@ Hooks.on("renderItemSheet", (app, html, data) => {
       ...panelFields(d.category, d.mode),
       ...choiceFields(d, typeOptions, !!item.actor),
       ...tempHpFields(item, d),
+      ...perHitFields(item, d),
     })),
     // Temp HP is granted when a buff turns on; nothing else has that moment.
     isBuff: item.type === "buff",
@@ -904,6 +1016,8 @@ Hooks.on("renderItemSheet", (app, html, data) => {
           delete entry.lasts;
           delete entry.lock;
         }
+        if (!WHEN_CATEGORIES.has(el.value)) delete entry.when;
+        if (!LIMIT_CATEGORIES.has(el.value)) delete entry.limit;
         // Reset to sensible defaults when switching category
         if (el.value === TEMP_HP) {
           entry.amount = "0";
@@ -993,6 +1107,36 @@ Hooks.on("renderItemSheet", (app, html, data) => {
         entry.choice = choiceTypeList(entry.category, typeOptions).map((t) => t.id).filter((id) => allowed.has(id));
         break;
       }
+      case "whenAction":
+      case "whenGroup":
+      case "whenBaseTypes": {
+        const was = isConditional(entry);
+        const when = entryWhen(entry);
+        if (el.dataset.dm === "whenBaseTypes") {
+          when.baseTypes = String(el.value).split(",").map((t) => t.trim()).filter(Boolean);
+        } else {
+          const field = el.dataset.dm === "whenAction" ? "actions" : "groups";
+          const picked = new Set(when[field]);
+          if (el.checked) picked.add(el.value);
+          else picked.delete(el.value);
+          when[field] = [...picked];
+        }
+        entry.when = when;
+        // Shows or hides the tab's filter icon.
+        needsRender = was !== isConditional(entry);
+        break;
+      }
+      case "limitAmount": {
+        const was = isLimited(item, entry);
+        entry.limit = { spent: spentMode(entry), ...entry.limit, amount: String(el.value).trim() };
+        // Pools are keyed by entry id. §4.3
+        entry.id ??= foundry.utils.randomID();
+        needsRender = was !== isLimited(item, entry);
+        break;
+      }
+      case "limitSpent":
+        entry.limit = { amount: "", ...entry.limit, spent: el.value };
+        break;
       default:
         return;
     }
@@ -1451,6 +1595,85 @@ function patchPF1ApplyDamageDR() {
   console.log(`${MODULE_ID} | Patched PF1 DR processing (highest applicable DR only)`);
 }
 
+/**
+ * Per-hit DR and ER: rebuilt rows for conditional and limited entries, and the pool-aware
+ * reduction order. Chains whatever is already installed. DESIGN.md §4.1, §4.4
+ */
+function patchPF1ApplyDamagePerHit() {
+  const proto = pf1?.applications?.ApplyDamage?.prototype;
+  if (!proto || proto._pf1DefenseManagerPerHitPatched) return;
+
+  const getResistances = proto.getResistances;
+  proto.getResistances = function (actor, resistanceType = "dr") {
+    let hit = null;
+    try {
+      hit = perHitDefenses(actor, this.options?.action ?? null, resistanceType === "dr" ? "dr" : "eres");
+    } catch (err) {
+      console.error(`${MODULE_ID} | per-hit defenses failed; using the actor's traits`, err);
+    }
+    if (!hit) return getResistances.call(this, actor, resistanceType);
+
+    // PF1's own enrichment, run against a stand-in whose trait holds the per-hit rows.
+    const trait = { value: hit.map(({ amount, types, operator }) => ({ amount, types, operator })), custom: "" };
+    const standIn = Object.create(actor, {
+      system: { value: { traits: { ...actor.system.traits, [resistanceType]: trait } } },
+    });
+    const rows = getResistances.call(this, standIn, resistanceType);
+    rows.forEach((row, i) => {
+      const src = hit[i];
+      if (!src) return;
+      row.dmSources = src.sources ?? [];
+      if (src.note) row.label = `${row.label} (${src.note})`;
+      if (src.pool) row.dmPool = src.pool;
+      // §4.2: no attack to judge; the GM can tick it.
+      if (src.off) {
+        row.active = false;
+        row.disabled = false;
+      }
+    });
+    return rows;
+  };
+
+  const processReductions = proto._processReductions;
+  proto._processReductions = function (target, instances, reductions, dr) {
+    if (!reductions?.some((r) => r?.active && r.dmPool && (r.value ?? 0) > 0)) {
+      return processReductions.call(this, target, instances, reductions, dr);
+    }
+    return processWithPools(this, target, instances, reductions, dr, dr && !!proto._pf1DefenseManagerDrPatched);
+  };
+
+  proto._pf1DefenseManagerPerHitPatched = true;
+}
+
+/* ============================================================
+ * Item Hints
+ * ============================================================ */
+
+/** The Granted Defenses section's own header icon. */
+const HINT_ICON = "fa-solid fa-shield-halved";
+
+/**
+ * One mkah-pf1-item-hints icon per enabled entry, worded as its tab label
+ * ("DR 10/magic vs ranged weapon"). Skipped when item-hints isn't active.
+ */
+function registerItemHint() {
+  const ih = game.modules.get("mkah-pf1-item-hints");
+  if (!ih?.active) return;
+  let options; // the registries are settled by ready; built once, on first use
+  ih.api.addHandler((actor, item) => {
+    const hints = [];
+    getItemDefenses(item).forEach((entry, index) => {
+      if (!isEntryEnabled(entry)) return;
+      options ??= buildTypeOptions();
+      const when = isConditional(entry)
+        ? ` ${game.i18n.format("DM.When.Vs", { what: describeWhen(entryWhen(entry)) })}`
+        : "";
+      hints.push(ih.api.HintClass.create("", [], { hint: `${entryLabel(entry, index, options)}${when}`, icon: HINT_ICON }));
+    });
+    return hints;
+  });
+}
+
 /* ============================================================
  * Init
  * ============================================================ */
@@ -1484,6 +1707,10 @@ Hooks.once("ready", () => {
   if (game.settings.get(MODULE_ID, "useHighestDrOnly")) {
     patchPF1ApplyDamageDR();
   }
+  // After the DR patch, so it chains it.
+  patchPF1ApplyDamagePerHit();
+
+  registerItemHint();
 
   // Expose API
   const api = new DefenseManagerAPI();

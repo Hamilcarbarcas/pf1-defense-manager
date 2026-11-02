@@ -201,6 +201,13 @@
   flex: 0 0 4em;
 }
 
+/* Absorb limit: points left beside the formula. */
+.defense-manager-section .dm-pool-left {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  opacity: 0.8;
+}
+
 /* Temporary HP tooltip, on the condition and the HP readout. */
 .dm-temphp-tooltip {
   text-align: left;
@@ -213,5 +220,23 @@
 
 .dm-temphp-tooltip .dm-temphp-lock {
   font-style: italic;
+  opacity: 0.8;
+}
+
+.dm-temphp-tooltip .dm-temphp-hint {
+  margin-top: 0.25em;
+  font-size: 0.9em;
+  opacity: 0.7;
+}
+
+/* GM lock dialog: one ticked row per lock. */
+.dm-temphp-locks .dm-temphp-lock-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+}
+
+.dm-temphp-locks .dm-temphp-lock-time {
+  margin-left: auto;
   opacity: 0.8;
 }

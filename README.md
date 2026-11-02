@@ -15,10 +15,12 @@ A Foundry VTT module for the PF1 system that provides a unified interface for ma
 - **Critical Immunity** — Designates the creature immune to critical hits *and* to precision damage, the way undead, constructs, oozes, elementals, plants and swarms are in core PF1. The precision half is expressible natively and goes onto the actor's Damage Immunity trait; the critical half has no native home in PF1 v11 at all, so it is published through the API for other modules to read. [pf1-critical-effects](https://github.com/Hamilcarbarcas/pf1-critical-effects) reads it and marks the **Critical Effect** button on attack cards against that creature — a warning, not a lock: the GM can still resolve a critical against it. Takes no amount, no damage type and no stacking; it is a designation, not a quantity.
 - **Chosen Types** – An energy resistance, immunity, or vulnerability can be marked as chosen: the item asks which type when it is added to an actor, defaulting to the entry's own type. See [Chosen Types](#chosen-types).
 - **Defense Override** – Weakens the creature's *own* defenses against every attack: ignore a DR type, energy resistance, or hardness (optionally only up to a maximum), or reduce one by an amount. A paladin's Aura of Faith, shared to nearby enemies, is a DR Bypass for Good. See [Defense Override](#defense-override).
+- **Conditional and Limited Defenses** – A DR entry can apply only against certain attacks (ranged weapons, bows, longswords). On a buff, a DR or ER entry can have an absorb limit: once it has blocked that much damage in total, it stops working or turns the buff off. Protection from Arrows uses both. See [Conditional and Limited Defenses](#conditional-and-limited-defenses).
 - **Temporary HP** – Tracks where a creature's temporary hit points came from, as named pools. A buff can grant them while it's active, optionally locked against being granted again too soon (Unchained Rage's one minute). A **Temporary HP** condition lists every pool when you hover it. See [Temporary HP](#temporary-hp).
 - **Formula Support** – Amount fields accept formulas using the granting item's roll data, so `@class.level` (the item's associated class), `@cl`, and `@item` work beside actor data like `@abilities.con.mod`. API entries have no item and use actor roll data. Resolved via `RollPF.safeRollSync`.
 - **Little-Helper Integration** — Amount inputs use the `formula` CSS class, so the [little-helper](https://github.com/dmrickey/fvtt-ckl-roll-bonuses) tooltip (`= #`) appears automatically when formulas are entered.
 - **Stacking Rules** — Each entry can be marked as stacking. Non-stacking entries of the same type use the highest value; stacking entries add together on top.
+- **Item Hints** – With [mkah-pf1-item-hints](https://gitlab.com/koboldworks/pf1/item-hints) active, an item with defenses shows a shield icon on the actor sheet for each enabled entry. Hover it for the entry's tab label (`DR 10/magic vs ranged weapon`).
 - **Automatic Recalculation** — Actor defense traits are rebuilt whenever items are created, updated, deleted, or toggled. Recalc is debounced to avoid rapid successive updates.
 - **Scriptable API** — A public API at `game.defenseManager` (also `game.modules.get("pf1-defense-manager").api`) allows macros and other modules to add, remove, list, and clear defense entries stored on actor flags.
 
@@ -28,7 +30,7 @@ A Foundry VTT module for the PF1 system that provides a unified interface for ma
 
 1. Open any supported item (buff, feat, class, race, equipment, weapon, attack).
 2. Go to the **Advanced** tab.
-3. Find the **Granted Defenses** section (below script calls if present). On an item with no defenses it's hidden: click **Show N more sections** at the foot of the tab to reveal it. It is collapsible — click the header to expand it. The header's shield icon is the control: full strength when open, dimmed when closed, with the entry count badged on the right. A section starts open only on items that already have defenses; the rest start collapsed. The choice lasts as long as the sheet stays open and is not saved to the item.
+3. Find the **Granted Defenses** section (below script calls if present). On an item with no defenses it's hidden: tick it under **Optional Sections** on the same tab. It is collapsible — click the header to expand it. The header's shield icon is the control: full strength when open, dimmed when closed, with the entry count badged on the right. A section starts open only on items that already have defenses; the rest start collapsed. The choice lasts as long as the sheet stays open and is not saved to the item.
 4. Click the **+** tab to add an entry. Each defense on the item is one tab; click a tab to edit that defense.
 5. Optionally give it a **Name** — this titles the tab. Leave it blank to let the tab describe itself.
 6. Choose a **Type** (DR, Energy Resist, Dmg Immunity, Dmg Vulnerability, Hardness, Critical Immunity, Condition Immunity, Defense Override, and on buffs, Temporary HP).
@@ -87,6 +89,29 @@ Bypasses apply first, comparing their maximum against the defense as written; re
 
 For effects that belong to the *attacker* instead (an adamantine-like weapon property, a spell that pierces resistance), use the **Defense Bypass** roll-bonus from [PF1 Magic Equipment](https://github.com/Hamilcarbarcas/pf1-magic-equipment). It offers the same overrides, applied only to that creature's attacks.
 
+### Conditional and Limited Defenses
+
+These two options are judged each time damage is applied, in PF1's damage dialog (Shift-click). PF1's own plain Apply click ignores DR and resistances altogether, so neither option works there unless another module runs the dialog's math on a plain click.
+
+**Conditions (DR).** Under a DR entry's amount and types, pick which attacks it works against:
+
+- **Attack Types:** Melee, Ranged, Weapon, Melee weapon, Ranged weapon, Thrown, Spell, Natural, Maneuver.
+- **Weapon Groups:** PF1's weapon groups (Bows, Crossbows, …).
+- **Weapon Types:** the weapon's base types, comma separated: `Longbow, Shortbow`.
+
+Leave all three blank and the entry works against every attack. Fill in more than one and the attack has to match every filled row (any one item within a row will do). A DR that matches stacks with the creature's other DR as usual; one that doesn't match is ignored for that hit. When the damage has no attack behind it (typed into the dialog, a macro), the entry shows in the dialog unticked, for the GM to tick if it applies. The tab shows a filter icon, and the actor sheet lists the entry as `10/magic vs ranged weapon`.
+
+**Absorb limit (buffs, DR and ER).** Enter a number or formula in **Absorb Limit**: the total damage the entry can block before it's spent. It refills every time the buff turns on. Each hit can't block more than what's left: fire resistance 10 with 3 left lets 5 of an 8-point fire hit through. **When Spent** picks what happens at 0:
+
+- **Disable this defense:** the entry stops working until the buff is turned on again.
+- **Turn the buff off.**
+
+Either way you get a notice. On an actor's buff, the panel shows what's left (`37 / 150`), the tab shows an hourglass, and the actor sheet lists the entry as `10/adamantine (37 left)`.
+
+When a limited entry overlaps another defense of the same kind (Protection from Energy on a creature with racial fire resistance), the limited one absorbs first, as Protection from Energy's text says. The other covers the rest, but the hit never blocks more than the larger of the two would alone, unless the limited entry is marked **Stacks**.
+
+**Example: Protection from Arrows.** A buff with a DR entry: Amount 10, Bypassed By Magic, Attack Types *Ranged weapon*, Absorb Limit `min(100, 10 * @cl)`, When Spent *Turn the buff off*.
+
 ### Temporary HP
 
 The creature's temporary hit points are split into **pools**, one per source, that always add up to the number on the sheet. Damage spends them in this order:
@@ -106,6 +131,7 @@ The creature's temporary hit points are split into **pools**, one per source, th
 
 - **Turning it on** by hand asks for an amount and an optional source name.
 - **Turning it off** by hand removes all of the creature's temp HP.
+- **Right-clicking it** (GM only, on the sheet's Buffs tab or the token HUD) lists the creature's re-grant locks, running or waiting on their buff to end. Untick any to keep, then **Remove Ticked**.
 
 Wounds & Vigor isn't supported.
 
@@ -206,6 +232,7 @@ await thp.remove(actor, "falseLife");      // remove one pool
 await thp.clear(actor);                    // remove all temp HP (locks stay)
 thp.list(actor);                           // pools, in spend order
 thp.lockRemaining(actor, "rage");          // seconds; 0 when free, Infinity while its buff is still on
+await thp.unlock(actor, "rage");           // remove one lock; no key removes them all (pools stay)
 ```
 
 Replaces [PF1 Temp HP Manager](https://github.com/websterguy/pf1-temp-hp-manager); the two can't

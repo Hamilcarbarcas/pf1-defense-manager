@@ -7,7 +7,7 @@
  * reconciled into the pools as it is written.
  * ============================================================ */
 
-import { MODULE_ID, getItemDefenses, isEntryEnabled } from "./shared.mjs";
+import { MODULE_ID, expiryOf, getItemDefenses, isEntryEnabled } from "./shared.mjs";
 
 /** Entry category and condition id. */
 export const TEMP_HP = "temphp";
@@ -66,13 +66,6 @@ const total = (pools) => pools.reduce((sum, p) => sum + p.value, 0);
 
 /** The buff a pool belongs to, if it is still on the actor. */
 const poolItem = (actor, pool) => (pool.itemId ? actor.items.get(pool.itemId) ?? null : null);
-
-/** World time a buff's tracker effect runs out; Infinity with no duration. */
-function expiryOf(item) {
-  const d = item?.effect?.duration;
-  if (!d?.seconds) return Infinity;
-  return (Number(d.startTime) || 0) + d.seconds;
-}
 
 /**
  * Spend order: loose pools (Unsourced first, then oldest), then buff pools soonest to expire,
@@ -259,6 +252,13 @@ async function release(actor, itemId) {
   await commit(actor, pools, locks);
 }
 
+/** Drop locks by key; none given drops them all. */
+async function unlock(actor, keys = null) {
+  const locks = liveLocks(actor);
+  for (const key of keys ?? Object.keys(locks)) delete locks[key];
+  await commit(actor, healed(actor), locks);
+}
+
 /* ============================================================
  * Buff entries
  * ============================================================ */
@@ -435,6 +435,51 @@ async function promptTempHp(actor) {
   enqueue(actor, () => grant(actor, { amount, key, source: result.source }));
 }
 
+/** GM: list the actor's re-grant locks, remove the ticked ones. */
+async function promptLocks(actor) {
+  const esc = foundry.utils.escapeHTML;
+  const locks = Object.entries(liveLocks(actor));
+  const name = actor.name;
+  if (!locks.length) {
+    ui.notifications.info(game.i18n.format("DM.TempHp.Locks.None", { name }));
+    return;
+  }
+
+  const rows = locks.map(([key, l]) => {
+    const time = l.itemId
+      ? game.i18n.format("DM.TempHp.Locks.Waiting", { time: formatTime(l.seconds) })
+      : game.i18n.format("DM.TempHp.Locks.Running", { time: formatTime(lockLeft(l)) });
+    return `
+      <label class="dm-temphp-lock-row">
+        <input type="checkbox" name="key" value="${esc(key)}" checked />
+        <span>${esc(l.source || key)}</span>
+        <span class="dm-temphp-lock-time">${esc(time)}</span>
+      </label>`;
+  });
+
+  const keys = await foundry.applications.api.DialogV2.wait({
+    window: { title: game.i18n.format("DM.TempHp.Locks.Title", { name }), icon: "fa-solid fa-lock" },
+    position: { width: 360 },
+    content: `<div class="dm-temphp-locks">${rows.join("")}</div>`,
+    buttons: [{
+      action: "remove",
+      label: game.i18n.localize("DM.TempHp.Locks.Remove"),
+      icon: "fa-solid fa-lock-open",
+      default: true,
+      callback: (_event, button) => new FormData(button.form).getAll("key").map(String),
+    }],
+    rejectClose: false,
+  });
+  if (keys?.length) enqueue(actor, () => unlock(actor, keys));
+}
+
+/** Right-click on the condition: GMs manage locks instead of the default action. */
+function onConditionContext(event, actor) {
+  event.preventDefault();
+  event.stopPropagation();
+  if (game.user.isGM) promptLocks(actor);
+}
+
 /* ============================================================
  * Display
  * ============================================================ */
@@ -458,7 +503,10 @@ function tooltipBody({ pools, locks }) {
   for (const l of locks) {
     lines.push(`<li class="dm-temphp-lock">${esc(game.i18n.format("DM.TempHp.Locked", { source: l.name, time: l.time }))}</li>`);
   }
-  return `<strong>${game.i18n.localize("DM.TempHp.Heading")}</strong><ul>${lines.join("")}</ul>`;
+  const hint = locks.length && game.user.isGM
+    ? `<div class="dm-temphp-hint">${esc(game.i18n.localize("DM.TempHp.Locks.Hint"))}</div>`
+    : "";
+  return `<strong>${game.i18n.localize("DM.TempHp.Heading")}</strong><ul>${lines.join("")}</ul>${hint}`;
 }
 
 const tooltipHTML = (desc) => `<div class="dm-temphp-tooltip">${tooltipBody(desc)}</div>`;
@@ -482,11 +530,18 @@ Hooks.on("renderActorSheet", (app, html) => {
   if (!root || !actor || !hasTempHp(actor)) return;
   const el = root.querySelector(`.buffs-conditions a.checkbox[data-condition-id="${TEMP_HP}"]`);
   if (!el) return;
+  const conditionDiv = el.closest(".condition");
+
+  // PF1 binds its duration editor straight onto the checkbox, so catch the event on the way down.
+  // A duration on this marker would clear every pool when it ran out, so players get nothing.
+  conditionDiv?.addEventListener("contextmenu", (event) => {
+    if (event.target.closest("a.checkbox") === el) onConditionContext(event, actor);
+  }, { capture: true });
+
   const desc = describe(actor);
   if (!hasAnything(desc)) return;
 
   el.dataset.tooltip = tooltipHTML(desc);
-  const conditionDiv = el.closest(".condition");
   requestAnimationFrame(() => {
     const lil = conditionDiv?.querySelector(":scope > .lil-tooltip");
     if (!lil) return;
@@ -501,11 +556,14 @@ Hooks.on("renderTokenHUD", (hud, html) => {
   const root = rootOf(html);
   const actor = hud.object?.actor;
   if (!root || !actor || !hasTempHp(actor)) return;
+  const icons = root.querySelectorAll(`.status-effects [data-status-id="${TEMP_HP}"]`);
+  // Players keep the core overlay toggle. The HUD's own handler sits on its root, so this runs first.
+  if (game.user.isGM) {
+    for (const el of icons) el.addEventListener("contextmenu", (event) => onConditionContext(event, actor));
+  }
   const desc = describe(actor);
   if (!hasAnything(desc)) return;
-  for (const el of root.querySelectorAll(`.status-effects [data-status-id="${TEMP_HP}"]`)) {
-    el.dataset.tooltip = tooltipHTML(desc);
-  }
+  for (const el of icons) el.dataset.tooltip = tooltipHTML(desc);
 });
 
 Hooks.on("little-helper.hud.tooltip.active", (tooltip, { actor, condition } = {}) => {
@@ -630,5 +688,11 @@ export const tempHpApi = {
     actor = toActor(actor);
     if (!actor) return 0;
     return lockLeft(liveLocks(actor)[key]);
+  },
+
+  /** Remove a key's lock, or every lock when no key is given. Pools stay. */
+  async unlock(actor, key) {
+    actor = requireActor(actor);
+    return enqueue(actor, () => unlock(actor, key === undefined ? null : [key]));
   },
 };

@@ -31,6 +31,8 @@
         <span class="dm-tab-label">{{this.label}}</span>
         {{#if this.chooseOn}}<i class="fa-solid fa-hand-pointer dm-tab-choice" data-tooltip="{{localize "DM.Field.ChooseHint"}}"></i>{{/if}}
         {{#if this.lockOn}}<i class="fa-solid fa-lock dm-tab-choice" data-tooltip="{{localize "DM.TempHp.Field.Lock"}}"></i>{{/if}}
+        {{#if this.whenOn}}<i class="fa-solid fa-filter dm-tab-choice" data-tooltip="{{localize "DM.When.Title"}}"></i>{{/if}}
+        {{#if this.limitOn}}<i class="fa-solid fa-hourglass-half dm-tab-choice" data-tooltip="{{localize "DM.Pool.Field.Limit"}}"></i>{{/if}}
         <i class="fa-solid fa-trash dm-tab-delete" data-index="{{@index}}" data-tooltip="{{localize "DM.Control.DeleteEntry"}}"></i>
       </a>
       {{/each}}
@@ -211,6 +213,65 @@
       {{/if}}
 
       {{#if amountAfter}}{{> dmAmount}}{{/if}}
+
+      {{!-- Conditions: the entry applies only against matching attacks. DESIGN.md §4.2 --}}
+      {{#if showWhen}}
+      <div class="form-group stacked dm-when">
+        <label>{{localize "DM.When.Actions"}}</label>
+        <div class="dm-choice-types">
+          {{#each whenActions}}
+          <label class="checkbox">
+            <input type="checkbox" data-dm="whenAction" data-index="{{@../index}}" value="{{id}}" {{#if checked}}checked{{/if}} />
+            {{label}}
+          </label>
+          {{/each}}
+        </div>
+      </div>
+      <div class="form-group stacked dm-when">
+        <label>{{localize "DM.When.Groups"}}</label>
+        <div class="dm-choice-types">
+          {{#each whenGroups}}
+          <label class="checkbox">
+            <input type="checkbox" data-dm="whenGroup" data-index="{{@../index}}" value="{{id}}" {{#if checked}}checked{{/if}} />
+            {{label}}
+          </label>
+          {{/each}}
+        </div>
+      </div>
+      <div class="form-group">
+        <label>{{localize "DM.When.BaseTypes"}}</label>
+        <div class="form-fields">
+          <input type="text" data-dm="whenBaseTypes" data-index="{{@index}}" value="{{whenBaseTypes}}"
+                 placeholder="{{localize "DM.When.BaseTypesPlaceholder"}}" autocomplete="off" />
+        </div>
+      </div>
+      <p class="notes">{{localize "DM.When.Hint"}}</p>
+      {{/if}}
+
+      {{!-- Absorption limit, buffs only: refilled when the buff turns on. DESIGN.md §4.3 --}}
+      {{#if showLimit}}
+      <div class="form-group">
+        <label>{{localize "DM.Pool.Field.Limit"}}</label>
+        <div class="form-fields">
+          <input type="text" data-dm="limitAmount" data-index="{{@index}}" value="{{limitAmount}}"
+                 class="defense-amount-input formula" placeholder="{{localize "DM.Pool.Field.LimitPlaceholder"}}" autocomplete="off" />
+          {{#if poolText}}<span class="dm-pool-left" data-tooltip="{{localize "DM.Pool.Field.LeftHint"}}">{{poolText}}</span>{{/if}}
+        </div>
+        <p class="notes">{{localize "DM.Pool.Field.LimitHint"}}</p>
+      </div>
+      {{#if limitOn}}
+      <div class="form-group">
+        <label>{{localize "DM.Pool.Field.Spent"}}</label>
+        <div class="form-fields">
+          <select data-dm="limitSpent" data-index="{{@index}}">
+            {{#each spentChoices}}
+            <option value="{{id}}" {{#if selected}}selected{{/if}}>{{label}}</option>
+            {{/each}}
+          </select>
+        </div>
+      </div>
+      {{/if}}
+      {{/if}}
 
       {{!-- Temporary HP: rolled when the buff turns on. Key, lifetime, and re-grant lock. --}}
       {{#if isTempHp}}
