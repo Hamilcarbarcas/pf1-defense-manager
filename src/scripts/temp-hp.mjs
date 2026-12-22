@@ -139,7 +139,7 @@ async function commit(actor, pools, locks) {
     [TEMP_PATH]: total(pools),
     [`flags.${MODULE_ID}.${LEDGER}`]: pools,
   };
-  if (locks) update[`flags.${MODULE_ID}.==${LOCKS}`] = locks;
+  if (locks) update[`flags.${MODULE_ID}.${LOCKS}`] = _replace(locks);
   return actor.update(update, ownWrite());
 }
 
@@ -354,7 +354,7 @@ Hooks.on("preUpdateActor", (actor, changes, options) => {
  * The temphp condition (§3.7)
  * ============================================================ */
 
-Hooks.on("pf1RegisterConditions", (registry) => {
+Hooks.on("pf1.register.Conditions", (registry) => {
   if (registry.has(TEMP_HP)) return;
   try {
     registry.register(MODULE_ID, TEMP_HP, {
@@ -473,8 +473,12 @@ async function promptLocks(actor) {
   if (keys?.length) enqueue(actor, () => unlock(actor, keys));
 }
 
-/** Right-click on the condition: GMs manage locks instead of the default action. */
+/**
+ * Right-click on the condition: GMs manage locks instead of the default action. Application
+ * actions get the right button as `auxclick`, not `contextmenu`.
+ */
 function onConditionContext(event, actor) {
+  if (event.button !== 2) return;
   event.preventDefault();
   event.stopPropagation();
   if (game.user.isGM) promptLocks(actor);
@@ -511,8 +515,6 @@ function tooltipBody({ pools, locks }) {
 
 const tooltipHTML = (desc) => `<div class="dm-temphp-tooltip">${tooltipBody(desc)}</div>`;
 
-const rootOf = (html) => (html instanceof HTMLElement ? html : html?.[0] ?? null);
-
 function appendSection(container, desc) {
   if (container.querySelector(".dm-temphp-tooltip")) return;
   const section = document.createElement("div");
@@ -524,46 +526,47 @@ function appendSection(container, desc) {
 const hasAnything = (desc) => desc.pools.length || desc.locks.length;
 
 // Sheet Buffs tab. Little Helper's condition tooltip, when present, absorbs ours.
-Hooks.on("renderActorSheet", (app, html) => {
-  const root = rootOf(html);
-  const actor = app.actor ?? app.document;
-  if (!root || !actor || !hasTempHp(actor)) return;
-  const el = root.querySelector(`.buffs-conditions a.checkbox[data-condition-id="${TEMP_HP}"]`);
+Hooks.on("renderActorSheetPF", (app, _element, _context, options) => {
+  if (!options.parts?.includes("buffs")) return;
+  const actor = app.actor;
+  if (!hasTempHp(actor)) return;
+  const row = app.element.querySelector(`[data-application-part="buffs"] .condition[data-condition-id="${TEMP_HP}"]`);
+  const el = row?.querySelector("a.checkbox");
   if (!el) return;
-  const conditionDiv = el.closest(".condition");
 
-  // PF1 binds its duration editor straight onto the checkbox, so catch the event on the way down.
-  // A duration on this marker would clear every pool when it ran out, so players get nothing.
-  conditionDiv?.addEventListener("contextmenu", (event) => {
-    if (event.target.closest("a.checkbox") === el) onConditionContext(event, actor);
-  }, { capture: true });
+  // The sheet's right-click opens a duration editor from its root, so this runs first. A duration
+  // on this marker would clear every pool when it ran out, so players get nothing.
+  row.addEventListener("auxclick", (event) => onConditionContext(event, actor));
 
   const desc = describe(actor);
   if (!hasAnything(desc)) return;
 
   el.dataset.tooltip = tooltipHTML(desc);
   requestAnimationFrame(() => {
-    const lil = conditionDiv?.querySelector(":scope > .lil-tooltip");
+    const lil = row.querySelector(":scope > .lil-tooltip");
     if (!lil) return;
     delete el.dataset.tooltip;
-    conditionDiv.addEventListener("pointerenter", () => {
+    row.addEventListener("pointerenter", () => {
       requestAnimationFrame(() => appendSection(lil, describe(actor)));
     });
   });
 });
 
-Hooks.on("renderTokenHUD", (hud, html) => {
-  const root = rootOf(html);
+Hooks.on("renderTokenHUD", (hud, element) => {
   const actor = hud.object?.actor;
-  if (!root || !actor || !hasTempHp(actor)) return;
-  const icons = root.querySelectorAll(`.status-effects [data-status-id="${TEMP_HP}"]`);
+  if (!actor || !hasTempHp(actor)) return;
+  const icons = element.querySelectorAll(`.status-effects [data-status-id="${TEMP_HP}"]`);
   // Players keep the core overlay toggle. The HUD's own handler sits on its root, so this runs first.
   if (game.user.isGM) {
-    for (const el of icons) el.addEventListener("contextmenu", (event) => onConditionContext(event, actor));
+    for (const el of icons) el.addEventListener("auxclick", (event) => onConditionContext(event, actor));
   }
   const desc = describe(actor);
   if (!hasAnything(desc)) return;
-  for (const el of icons) el.dataset.tooltip = tooltipHTML(desc);
+  for (const el of icons) {
+    // The HUD puts its own label in the plain-text attribute, which would win over this one.
+    delete el.dataset.tooltipText;
+    el.dataset.tooltip = tooltipHTML(desc);
+  }
 });
 
 Hooks.on("little-helper.hud.tooltip.active", (tooltip, { actor, condition } = {}) => {
@@ -573,7 +576,7 @@ Hooks.on("little-helper.hud.tooltip.active", (tooltip, { actor, condition } = {}
 });
 
 // The HP extended tooltip lists the pools too.
-Hooks.on("renderPF1ExtendedTooltip", (sheet, identifier, template) => {
+Hooks.on("pf1.app.tooltip.render", (sheet, identifier, template) => {
   if (identifier !== "hit-points") return;
   const actor = sheet.actor;
   if (!actor || !hasTempHp(actor)) return;
@@ -581,7 +584,8 @@ Hooks.on("renderPF1ExtendedTooltip", (sheet, identifier, template) => {
   if (!pools.length) return;
   const head = document.createElement("h4");
   head.textContent = game.i18n.localize("DM.TempHp.Heading");
-  template.content.append(head);
+  const root = template.content ?? template;
+  root.append(head);
   for (const p of pools) {
     const flavor = document.createElement("span");
     flavor.classList.add("flavor");
@@ -589,7 +593,7 @@ Hooks.on("renderPF1ExtendedTooltip", (sheet, identifier, template) => {
     const value = document.createElement("span");
     value.classList.add("value", "untyped");
     value.textContent = p.value;
-    template.content.append(flavor, value);
+    root.append(flavor, value);
   }
 });
 

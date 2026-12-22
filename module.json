@@ -1,7 +1,7 @@
 {
   "id": "pf1-defense-manager",
   "title": "PF1 Defense Manager",
-  "description": "Manage energy resistances, damage reductions, damage immunities, hardness, and damage vulnerabilities for PF1 actors.",
+  "description": "Adds to PF1's item defenses: stacking, conditional, and limited damage reduction and energy resistance, chosen types, hardness, critical immunity, defense overrides, and temporary hit points tracked by source.",
   "authors": [
     {
       "name": "Hamilcarbarcas",
@@ -10,14 +10,17 @@
   ],
   "version": "0.0.0",
   "compatibility": {
-    "minimum": "13",
-    "verified": "13"
+    "minimum": "14",
+    "verified": "14.371"
   },
   "relationships": {
     "systems": [
       {
         "id": "pf1",
-        "type": "system"
+        "type": "system",
+        "compatibility": {
+          "minimum": "12.0"
+        }
       }
     ],
     "conflicts": [

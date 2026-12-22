@@ -2,36 +2,46 @@
 
 export const MODULE_ID = "pf1-defense-manager";
 
-export function getItemDefenses(item) {
-  const raw = item.getFlag(MODULE_ID, "defenses");
+/** A stored entry list: a JSON string, or the array or object early versions wrote. */
+function readList(raw) {
   if (!raw) return [];
   if (typeof raw === "string") {
     try { return JSON.parse(raw); } catch { return []; }
   }
-  // Legacy: migrate old array/object format
   return Array.isArray(raw) ? [...raw] : Object.values(raw);
 }
+
+export const getItemDefenses = (item) => readList(item?.flags?.[MODULE_ID]?.defenses);
+
+export const getApiDefenses = (actor) => readList(actor?.flags?.[MODULE_ID]?.apiDefenses);
 
 /** Entries predating the `enabled` field have no such key and are live. */
 export function isEntryEnabled(entry) {
   return entry?.enabled !== false;
 }
 
-/** Resolve a formula string to a number against the given roll data. */
-export function resolveAmount(formula, rollData) {
+/**
+ * Resolve a formula to a number with a document's roll data, read only when the formula needs it.
+ * @param {string|number} formula
+ * @param {Item|Actor} doc
+ */
+export function resolveAmount(formula, doc) {
   if (typeof formula === "number") return formula;
-  const str = String(formula ?? "0").trim();
+  const str = String(formula ?? "").trim();
   if (!str) return 0;
+  const plain = Number(str);
+  if (Number.isFinite(plain)) return plain;
   try {
-    return pf1.dice.RollPF.safeRollSync(str, rollData).total;
+    return pf1.dice.RollPF.safeRollSync(str, doc.getRollData(), {}, { suppressError: !doc.isOwner }).total || 0;
   } catch {
-    return Number(str) || 0;
+    return 0;
   }
 }
 
 /** World time a buff's tracker effect runs out; Infinity with no duration. */
 export function expiryOf(item) {
-  const d = item?.effect?.duration;
-  if (!d?.seconds) return Infinity;
-  return (Number(d.startTime) || 0) + d.seconds;
+  const effect = item?.effect;
+  const seconds = effect?.duration?.seconds;
+  if (!Number.isFinite(seconds)) return Infinity;
+  return (effect.start?.time ?? 0) + seconds;
 }

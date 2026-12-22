@@ -10,7 +10,7 @@
   gap: 6px;
 }
 
-/* Tab strip — one tab per defense, plus a trailing "+" tab. */
+/* Tab strip: one tab per defense, plus a trailing "+" tab. */
 .defense-manager-section .dm-tabs {
   display: flex;
   flex-flow: row wrap;
@@ -71,7 +71,7 @@
   font-weight: bold;
 }
 
-/* Panels — only the active one is shown. */
+/* Panels: only the active one is shown. */
 .defense-manager-section .dm-panel {
   display: none;
   margin-top: 0.35rem;
@@ -120,7 +120,7 @@
   margin: 2px 0 0;
 }
 
-/* Critical immunity's panel is the note — it has no fields of its own — so it gets a little more
+/* Critical immunity's panel is the note, with no fields of its own, so it gets a little more
    room and a left rule than the amount hint, which sits under a control. */
 .defense-manager-section .dm-critimm-note {
   margin: 6px 0 0;

@@ -1,7 +1,7 @@
 {{!-- Defense Manager: Item Defense Entries.
 
       One tab per defense, plus a trailing "+" tab that adds one. The active tab
-      is applied by the wiring in defense-manager.mjs (transient UI state on the
+      is applied by the wiring in item-section.mjs (transient UI state on the
       sheet app, never persisted), as are the live tab labels. --}}
 
 {{!-- The amount row, placed above or below the type row depending on the category. --}}
@@ -23,7 +23,7 @@
   </h3>
 
   {{!-- Everything below the header collapses as one block; the header's own
-        icon is the toggle (see the collapse wiring in defense-manager.mjs). --}}
+        icon is the toggle. --}}
   <div class="dm-body">
     <nav class="dm-tabs">
       {{#each defenses}}
@@ -67,13 +67,16 @@
             <option value="dv" {{#if (eq category "dv")}}selected{{/if}}>{{localize "DM.Category.Dv"}}</option>
             <option value="hardness" {{#if (eq category "hardness")}}selected{{/if}}>{{localize "DM.Category.Hardness"}}</option>
             <option value="critimm" {{#if (eq category "critimm")}}selected{{/if}}>{{localize "DM.Category.CritImm"}}</option>
+            {{#if showCi}}
             <option value="ci" {{#if (eq category "ci")}}selected{{/if}}>{{localize "DM.Category.Ci"}}</option>
+            {{/if}}
             <option value="override" {{#if (eq category "override")}}selected{{/if}}>{{localize "DM.Category.Override"}}</option>
             {{#if (or @root.isBuff isTempHp)}}
             <option value="temphp" {{#if isTempHp}}selected{{/if}}>{{localize "DM.Category.TempHp"}}</option>
             {{/if}}
           </select>
         </div>
+        {{#if showNative}}<p class="notes">{{localize "DM.Field.NativeHint"}}</p>{{/if}}
       </div>
 
       {{!-- Defense override: which defense it weakens, and how. The choice lists are precomputed
@@ -110,15 +113,13 @@
       </div>
       {{/if}}
 
-      {{!-- Critical immunity asks for nothing: it is a designation, not a quantity. All it needs
-            is a note saying what it does, since the effect is split between a native trait and
-            an API other modules read. --}}
+      {{!-- Critical immunity has no fields, only a note saying what it does. --}}
       {{#if isCritImmunity}}
       <p class="notes dm-critimm-note">{{localize "DM.Field.CritImmNote"}}</p>
       {{/if}}
 
-      {{!-- Condition immunity: the chosen conditions as tags plus the pencil that opens the
-            system's own picker, laid out the way the actor sheet lays out the same trait. --}}
+      {{!-- Condition immunity: the chosen conditions as tags, and the pencil that opens PF1's
+            own picker. --}}
       {{#if isConditionImmunity}}
       <div class="form-group dm-ci-group">
         <label>{{localize "DM.Field.Conditions"}}</label>

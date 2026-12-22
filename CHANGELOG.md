@@ -9,6 +9,31 @@
 
 ## Unreleased
 
+**Needs Foundry v14 and PF1 v12.** The first time a GM opens the world, defense totals written on
+v13 are cleared and plain entries move into PF1's own item fields; the README has the call for
+compendiums.
+
+### Changed for Foundry v14 and PF1 v12
+- **Defenses are worked out, not written.** An actor's DR, energy resistance, immunities, and
+  hardness are calculated from its items whenever something changes. Turning a buff on or off is one
+  update less, and DR typed on the actor by hand is no longer overwritten: it combines with the rest.
+- **Works with PF1's own item defenses.** Entries stack on top of them, a Defense Override weakens
+  them, and `defenseSources()` names them. Plain DR, resistances, and immunities belong in PF1's
+  fields; the panel says when one would do.
+- **Condition Immunity** entries are only offered on attacks, which PF1 has no field for.
+  A condition the creature already had stops working when it becomes immune, also from PF1's own
+  item field.
+- **Conditional and limited DR** shows beside PF1's DR on the actor sheet, as before. DR 10/magic and
+  silver with a limit shares one pool between both types.
+- **DR an attack has already overcome no longer raises the most a hit can lose to DR.** DR 10/magic
+  and DR 5/silver against a magic steel weapon block 5; PF1 alone blocks 10.
+- The condition picker saves when it closes.
+- New `game.defenseManager.applyTo(actor)`, for actor types from other modules, and
+  `game.defenseManager.migrate()`. The API is there from `init`.
+
+### Removed
+- **Use Highest Applicable DR Only.** PF1 v12 does this itself.
+
 ### Added
 - **Item hint icon.** With Item Hints active, an item with defenses shows a shield icon on the
   actor sheet for each enabled entry; hovering it gives the entry's tab label.
@@ -41,10 +66,8 @@
   actor sheet and damage dialog show the weakened values. Built for a paladin's Aura of Faith,
   shared to nearby enemies.
 - **Defenses are authored on items, not on the actor.** A **Granted Defenses** section on the
-  **Advanced** tab of any buff, feat, class feature, racial trait, equipment, weapon or attack holds
-  as many entries as the item needs, one tab each. The module owns the actor's native trait fields
-  outright and rebuilds them from every active item, so a defense arrives and leaves with the thing
-  that grants it instead of being typed onto the sheet and remembered.
+  **Advanced** tab of any buff, feat, class feature, racial trait, equipment, weapon, or attack holds
+  as many entries as the item needs, one tab each.
 - **Seven categories**, six of which land in a native PF1 field:
   - **Damage Reduction** — two bypass selects and an and/or operator, so `DR 10/cold iron and
     silver` and `DR 15/cold iron or good` are both expressible.
@@ -54,24 +77,20 @@
     precision immunity or an undead's nonlethal immunity is granted directly.
   - **Condition Immunity** — a *list* per entry, picked through PF1's own condition selector (the
     same checkbox list, search filter and custom-entry box the actor sheet opens), reached from a
-    pencil beside the entry's tags. Every entry on the actor is unioned into `system.traits.ci`.
+    pencil beside the entry's tags.
   - **Critical Immunity** — see below.
-- **Critical Immunity has no native home in PF1 v11**, so it is published through the API rather
-  than written to a field. The precision half of the trait *is* native and goes onto Damage
-  Immunity; the critical half is read live off the actor by `api.isCritImmune()` /
-  `api.critImmunitySources()`. [pf1-critical-effects](https://github.com/Hamilcarbarcas/pf1-critical-effects)
-  reads it and marks the **Critical Effect** button on attack cards — a warning, not a lock.
+- **Critical Immunity** adds precision to the creature's damage immunities and is otherwise read
+  through `api.isCritImmune()` / `api.critImmunitySources()`, since PF1 has no field for it.
+  [pf1-critical-effects](https://github.com/Hamilcarbarcas/pf1-critical-effects) reads it and marks
+  the **Critical Effect** button on attack cards. A warning, not a lock.
 - **Formulas in amount fields.** Anything the actor's roll data knows: `@cl`,
   `@abilities.con.mod`, `10 + @cl`. Resolved with `RollPF.safeRollSync`. The inputs carry the
   `formula` class, so little-helper's `= #` preview appears on them without any work on this side.
 - **Named entries and self-labelling tabs.** Name an entry to title its tab; leave it blank and the
   tab describes itself (`DR 5/magic`, `ER 10 fire`, `Immune: fire`) and keeps up as you edit.
-- **Per-entry Enable toggle.** Untick to park an entry without deleting it — skipped at
-  recalculation, rendered dimmed and italic.
+- **Per-entry Enable toggle.** Untick to park an entry without deleting it.
 - **Stacking is per entry.** Non-stacking entries of a kind take the highest; stacking entries add
   on top of that.
-- **Automatic recalculation** on item create, update, delete and toggle, debounced so a burst of
-  updates costs one rebuild.
 - **A collapsible section that starts in the right state** — open on items that already have
   defenses, collapsed on the rest, with the entry count badged on the shield. Which tab is open and
   whether the section is expanded last as long as the sheet stays open and are never written to the
@@ -83,11 +102,6 @@
 - **`defenseSources()`** names the items behind each DR, ER, hardness, immunity and vulnerability
   the actor has, worked out live without writing anything. astora-mod's Health Log uses it to
   name the item behind each reduction in a hit's breakdown.
-- **"Use Highest Applicable DR Only"** (world setting, default on). PF1's damage application will
-  otherwise let several DR entries stack against one instance; with this on, only the highest
-  applicable DR applies, and it absorbs at most its amount across the whole hit. Each entry still
-  records what it absorbed, as PF1's own math does, so damage logs can name it. Patched at
-  `ready`, so changing it needs a world reload — the setting says so when you change it.
 
 ### Changed
 - A DR entry now shows **Amount** above **Bypassed By**, the order DR is written in (DR 10/magic).

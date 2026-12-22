@@ -3,8 +3,8 @@
  *
  * A condition depends on the attack and a pool on what its
  * entry absorbed, so both are judged per hit inside PF1's
- * ApplyDamage math instead of at recalc. Pools are spent only
- * when damage is actually applied.
+ * ApplyDamage math instead of during data preparation. Pools
+ * are spent only when damage is actually applied.
  * ============================================================ */
 
 import { MODULE_ID, expiryOf, getItemDefenses, isEntryEnabled, resolveAmount } from "./shared.mjs";
@@ -70,7 +70,7 @@ export function matchesAttack(when, action) {
     if (!(groups instanceof Set) || !when.groups.some((g) => groups.has(g))) return false;
   }
   if (when.baseTypes.length) {
-    const own = (item?.system?.baseTypes ?? []).map((t) => String(t).trim().toLowerCase());
+    const own = [...(item?.system?.baseTypes ?? [])].map((t) => String(t).trim().toLowerCase());
     if (!when.baseTypes.some((t) => own.includes(t.toLowerCase()))) return false;
   }
   return true;
@@ -103,7 +103,7 @@ function readPools(item) {
 }
 
 /** The pool's full size. */
-export const poolSize = (item, entry) => Math.max(0, resolveAmount(entry.limit.amount, item.getRollData()));
+export const poolSize = (item, entry) => Math.max(0, resolveAmount(entry.limit.amount, item));
 
 /** Points left as stored; a pool never written is full. */
 function storedLeft(item, entry) {
@@ -132,7 +132,7 @@ export function poolTag(item, entry, nominal) {
 // A copy from another actor arrives with its pools fresh.
 Hooks.on("preCreateItem", (item) => {
   if (item.type !== "buff" || !item.getFlag(MODULE_ID, POOLS)) return;
-  item.updateSource({ [`flags.${MODULE_ID}.-=${POOLS}`]: null });
+  item.updateSource({ [`flags.${MODULE_ID}.${POOLS}`]: _del });
 });
 
 // Refilled in the same write that turns the buff on.
@@ -159,16 +159,18 @@ function applyWithin(app, target, instance, row, dr, room) {
 
 /**
  * `_processReductions` for reductions holding a limited row: limited rows first (soonest-to-expire
- * buff first), then the rest, within one cap per hit. `highestDr` keeps only the highest
- * unlimited DR, as the module's DR patch does.
+ * buff first), then the rest, within one cap per hit. Only the highest unlimited DR counts.
  */
-export function processWithPools(app, target, instances, reductions, dr, highestDr) {
+export function processWithPools(app, target, instances, reductions, dr) {
   const active = reductions.filter((r) => r?.active && (r.value ?? 0) > 0);
   for (const r of active) r.available = r.value;
   const limited = active.filter((r) => r.dmPool).sort((a, b) => a.dmPool.expiry - b.dmPool.expiry);
   const others = active.filter((r) => !r.dmPool);
   // Per limited row: everything absorbed alongside it this hit, against the cap.
   const used = new Map();
+  // An "and" entry is two rows drawing on one pool.
+  const poolKey = (r) => pendingKey(r.dmPool.uuid, r.dmPool.id);
+  const left = new Map(limited.map((r) => [poolKey(r), r.value]));
   let total = 0;
 
   for (const instance of instances) {
@@ -176,7 +178,7 @@ export function processWithPools(app, target, instances, reductions, dr, highest
     const matches = (r) => app._isReducedBy(target, instance, r, dr);
     const pools = limited.filter(matches);
     let rest = others.filter(matches);
-    if (highestDr && rest.length) rest = [rest.reduce((best, r) => (r.value > best.value ? r : best))];
+    if (dr && rest.length) rest = [rest.reduce((best, r) => (r.value > best.value ? r : best))];
 
     if (!pools.length) {
       for (const r of rest) total += app._applyReduction(target, instance, r, dr);
@@ -193,7 +195,8 @@ export function processWithPools(app, target, instances, reductions, dr, highest
     let absorbed = 0;
     for (const r of [...pools, ...rest]) {
       if (room <= 0) break;
-      const got = applyWithin(app, target, instance, r, dr, room);
+      const got = applyWithin(app, target, instance, r, dr, r.dmPool ? Math.min(room, left.get(poolKey(r))) : room);
+      if (r.dmPool) left.set(poolKey(r), left.get(poolKey(r)) - got);
       absorbed += got;
       room -= got;
     }
@@ -207,9 +210,9 @@ export function processWithPools(app, target, instances, reductions, dr, highest
  * Spending. §4.5
  * ============================================================ */
 
-Hooks.on("pf1ApplyDamageTargetOptions", (_app, target, options) => {
+Hooks.on("pf1.damage.target.configure", (_app, target, options) => {
   const spend = [];
-  for (const row of [...(target.dr ?? []), ...(target.eres ?? [])]) {
+  for (const row of [...(target.dr ?? []), ...(target.er ?? [])]) {
     if (!row?.dmPool || !row.active) continue;
     const amount = (row.value ?? 0) - (row.available ?? row.value ?? 0);
     if (amount > 0) spend.push({ uuid: row.dmPool.uuid, id: row.dmPool.id, amount });
@@ -219,7 +222,7 @@ Hooks.on("pf1ApplyDamageTargetOptions", (_app, target, options) => {
 
 const committed = new WeakSet();
 
-Hooks.on("pf1ApplyDamage", (_actor, options) => {
+Hooks.on("pf1.damage.configure", (_actor, options) => {
   const spend = options?.[MODULE_ID]?.spend;
   if (!Array.isArray(spend) || !spend.length || committed.has(spend)) return;
   committed.add(spend);
