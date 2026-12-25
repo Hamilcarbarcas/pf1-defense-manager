@@ -29,8 +29,8 @@ function canMove(entry) {
   return types.length > 0;
 }
 
-/** One item's update, or null with nothing to move. */
-function itemUpdate(item) {
+/** One item's update, or null with nothing to move. pathfinder-db's exporters use it too (tools/pf1_v12.mjs). */
+export function itemUpdate(item) {
   const entries = getItemDefenses(item);
   if (!entries.length || !hasNativeFields(item)) return null;
   const moved = entries.filter(canMove);
