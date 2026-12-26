@@ -40,7 +40,7 @@ export function resolveAmount(formula, doc) {
 
 /** World time a buff's tracker effect runs out; Infinity with no duration. */
 export function expiryOf(item) {
-  const effect = item?.effect;
+  const effect = item?.system?.effect;
   const seconds = effect?.duration?.seconds;
   if (!Number.isFinite(seconds)) return Infinity;
   return (effect.start?.time ?? 0) + seconds;
