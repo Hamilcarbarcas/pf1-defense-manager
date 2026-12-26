@@ -13,6 +13,9 @@
 v13 are cleared and plain entries move into PF1's own item fields; the README has the call for
 compendiums.
 
+### Changed: nothing ends without a click
+- **A spent absorb limit offers to turn the buff off** with a button on a card, instead of turning it off. Untested in Foundry.
+
 ### Changed for Foundry v14 and PF1 v12
 - **Defenses are worked out, not written.** An actor's DR, energy resistance, immunities, and
   hardness are calculated from its items whenever something changes. Turning a buff on or off is one

@@ -262,7 +262,36 @@ function commitSpend({ uuid, id, amount }) {
 }
 
 async function poolSpent(item, entry) {
-  const end = spentMode(entry) === "end" && item.isActive;
-  ui.notifications.info(game.i18n.format(end ? "DM.Pool.SpentEnd" : "DM.Pool.Spent", { item: item.name }));
-  if (end) await item.setActive(false);
+  ui.notifications.info(game.i18n.format("DM.Pool.Spent", { item: item.name }));
+  if (spentMode(entry) !== "end" || !item.isActive) return;
+
+  // Offered, not done: the hit that spent it may still be taken back.
+  const actor = item.actor;
+  const esc = foundry.utils.escapeHTML;
+  await ChatMessage.create({
+    content: `<p>${game.i18n.format("DM.Pool.SpentCard", { item: esc(item.name), actor: esc(actor.name) })}</p>
+      <button type="button" class="dm-end-buff" data-item-uuid="${item.uuid}"><i class="fa-solid fa-power-off"></i> ${game.i18n.format("DM.Pool.EndButton", { item: esc(item.name) })}</button>`,
+    speaker: ChatMessage.getSpeaker({ actor }),
+    whisper: game.users.filter((u) => actor.testUserPermission(u, "OWNER")).map((u) => u.id),
+  });
 }
+
+Hooks.on("renderChatMessageHTML", (_message, html) => {
+  const button = html.querySelector("button.dm-end-buff");
+  if (!button) return;
+  const spent = () => { button.disabled = !fromUuidSync(button.dataset.itemUuid)?.isActive; };
+  spent();
+  button.addEventListener("click", async (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const item = fromUuidSync(button.dataset.itemUuid);
+    if (!item?.isOwner) return;
+    button.disabled = true;
+    try {
+      await item.setActive(false);
+    } catch (err) {
+      console.error(`${MODULE_ID} | could not switch off ${item.name}`, err);
+    }
+    spent();
+  });
+});
