@@ -9,6 +9,9 @@
 
 ## Unreleased
 
+### Changed: nothing ends without a click
+- **A spent absorb limit offers to turn the buff off** with a button on a card, instead of turning it off. Untested in Foundry.
+
 ### Added
 - **Item hint icon.** With Item Hints active, an item with defenses shows a shield icon on the
   actor sheet for each enabled entry; hovering it gives the entry's tab label.

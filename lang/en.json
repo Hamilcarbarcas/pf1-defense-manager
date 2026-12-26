@@ -137,8 +137,9 @@
   "DM.Pool.Field.LeftHint": "Left / full",
   "DM.Pool.Field.Spent": "When Spent",
   "DM.Pool.When.disable": "Disable this defense",
-  "DM.Pool.When.end": "Turn the buff off",
+  "DM.Pool.When.end": "Offer to turn the buff off",
   "DM.Pool.Left": "{left} left",
   "DM.Pool.Spent": "{item}: absorb limit reached.",
-  "DM.Pool.SpentEnd": "{item}: absorb limit reached, turned off."
+  "DM.Pool.SpentCard": "<strong>{item}</strong> on <strong>{actor}</strong> has absorbed all it can.",
+  "DM.Pool.EndButton": "Turn off {item}"
 }

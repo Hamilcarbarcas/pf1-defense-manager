@@ -104,13 +104,13 @@ Leave all three blank and the entry works against every attack. Fill in more tha
 **Absorb limit (buffs, DR and ER).** Enter a number or formula in **Absorb Limit**: the total damage the entry can block before it's spent. It refills every time the buff turns on. Each hit can't block more than what's left: fire resistance 10 with 3 left lets 5 of an 8-point fire hit through. **When Spent** picks what happens at 0:
 
 - **Disable this defense:** the entry stops working until the buff is turned on again.
-- **Turn the buff off.**
+- **Offer to turn the buff off:** also posts a card with a button for the creature's owners and the GM. Until it's pressed the buff stays on, blocking nothing.
 
 Either way you get a notice. On an actor's buff, the panel shows what's left (`37 / 150`), the tab shows an hourglass, and the actor sheet lists the entry as `10/adamantine (37 left)`.
 
 When a limited entry overlaps another defense of the same kind (Protection from Energy on a creature with racial fire resistance), the limited one absorbs first, as Protection from Energy's text says. The other covers the rest, but the hit never blocks more than the larger of the two would alone, unless the limited entry is marked **Stacks**.
 
-**Example: Protection from Arrows.** A buff with a DR entry: Amount 10, Bypassed By Magic, Attack Types *Ranged weapon*, Absorb Limit `min(100, 10 * @cl)`, When Spent *Turn the buff off*.
+**Example: Protection from Arrows.** A buff with a DR entry: Amount 10, Bypassed By Magic, Attack Types *Ranged weapon*, Absorb Limit `min(100, 10 * @cl)`, When Spent *Offer to turn the buff off*.
 
 ### Temporary HP
 
