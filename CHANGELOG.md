@@ -26,6 +26,8 @@ compendiums.
 - **Condition Immunity** entries are only offered on attacks, which PF1 has no field for.
   A condition the creature already had stops working when it becomes immune, also from PF1's own
   item field.
+- **DR and resistance worth 0 are left out.** An item whose DR starts or changes at a later level no longer lists the
+  others as "0/adamantine".
 - **Conditional and limited DR** shows beside PF1's DR on the actor sheet, as before. DR 10/magic and
   silver with a limit shares one pool between both types.
 - **DR an attack has already overcome no longer raises the most a hit can lose to DR.** DR 10/magic

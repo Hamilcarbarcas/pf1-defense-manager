@@ -373,13 +373,18 @@ export function applyTo(actor) {
   restoreOwn(actor);
   const traits = actor.system?.traits;
   if (!traits || actor.type === "vehicle") return;
+  // A row worth 0, such as DR a formula grants at a later level, isn't a defense.
+  const granted = (rows) => rows.filter((row) => row.amount > 0);
   const entries = collectEntries(actor);
-  if (!entries.length) return;
+  if (!entries.length) {
+    for (const key of ["dr", "eres"]) if (traits[key]?.some((row) => !(row.amount > 0))) traits[key] = granted(traits[key]);
+    return;
+  }
 
   ownTraits.set(actor, readOwn(actor));
   const built = computeDefenses(actor, entries);
-  if (traits.dr) traits.dr = splitAnd(built.dr).map(toRow);
-  if (traits.eres) traits.eres = built.eres.map(toRow);
+  if (traits.dr) traits.dr = granted(splitAnd(built.dr).map(toRow));
+  if (traits.eres) traits.eres = granted(built.eres.map(toRow));
   for (const e of built.di) addToTrait(traits.di, e.types[0]);
   for (const e of built.dv) addToTrait(traits.dv, e.types[0]);
   if (traits.hardness !== undefined) traits.hardness = built.hardness.amount;
